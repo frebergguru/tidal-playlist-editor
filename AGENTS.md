@@ -111,3 +111,14 @@ cargo test emoji_screenshot -- --ignored
   `tools/fetch-appimage.sh` and the libfuse version its build script uses.
 - **Commits:** small, with a message explaining why. The repository identity is
   "TIDAL Playlist Editor" with the GitHub no-reply address.
+
+## Shared rules (all of the owner's projects)
+
+- **Git:** commit after each logical step and push straight after every commit.
+- **No long dashes,** in any language: no em dash (U+2014), en dash (U+2013), figure dash (U+2012) or horizontal bar (U+2015). This covers code comments, commit messages, docs, game and UI text, letters and chat. Use a comma, colon, full stop or brackets instead, an ordinary hyphen (-) in compound words, and "to" / «til» or a hyphen in ranges (1990-1995). Only text that must match a real source exactly (real program output, a quoted title) keeps its dashes.
+- **Words:** never use the Norwegian word «ærlig» in anything written in the owner's name.
+- **Privacy:** never put the owner's name or e-mail address in a User-Agent or any request to an outside service; use a generic User-Agent. Secrets and test-account files are never printed, copied or committed.
+- **Texts for the owner or sent in the owner's name:** everything in writing. No phone numbers or "call me" in letters; ask for written replies.
+- **Writing for the owner:** short sentences, bullet lists, bold lead-ins.
+- **Clean builds:** clean the build tree (old outputs and intermediate folders for that target) before every build that someone will run or test, and check that what you hand over is fresh, the expected version and the right variant. Never remove anything the build does not recreate (keystores, downloaded SDKs, third_party/).
+- **Databases:** never write directly to a live database and never point a test suite at one. Live changes go only through owner-approved migrations and the project's scripts. One connection per script, no tight query loops.
