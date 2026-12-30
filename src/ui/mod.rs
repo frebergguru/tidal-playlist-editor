@@ -45,6 +45,7 @@ pub enum SpState {
 #[derive(Default)]
 pub struct ViewState {
     pub find: String,
+    pub target_position: String,
     pub selected: HashSet<String>,
     pub cursor: Option<usize>,
     pub anchor: Option<usize>,

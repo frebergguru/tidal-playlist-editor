@@ -19,6 +19,7 @@ enum RowAction {
     Open(usize),
     Remove(HashSet<String>),
     MoveSelection { up: bool },
+    MoveToPosition { id: String, position: usize },
     DropBefore { ids: Vec<String>, before: usize },
     CopyTo(Vec<ItemRef>),
     MoveTo(HashSet<String>),
@@ -27,6 +28,17 @@ enum RowAction {
     CopyLink(usize),
     Radio(usize),
     WhereIs(usize),
+}
+
+/// Converts a final 1-based position to the current-list insertion anchor.
+/// No move for invalid or unchanged positions; an absent anchor means append.
+fn position_anchor(len: usize, source: usize, position: usize) -> Option<Option<usize>> {
+    if source >= len || position == 0 || position > len || source == position - 1 {
+        return None;
+    }
+    let target = position - 1;
+    let before = if target < source { target } else { target + 1 };
+    Some((before < len).then_some(before))
 }
 
 /// Indices into the playlist that are shown, after find filter and view sort.
@@ -178,6 +190,31 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 }
                 actions.push(RowAction::MoveSelection { up });
             }
+        }
+        let source = if target_ids.len() == 1 {
+            app.items.get(&pid).and_then(|v| v.iter().position(|i| target_ids.contains(&i.item_id)))
+        } else {
+            None
+        };
+        let can_position = can_move && source.is_some() && items_len.unwrap_or(0) > 1;
+        let view = app.views.get_mut(&pid).expect("view");
+        let label = ui.label(tr.target_position);
+        let input = ui
+            .add_enabled(can_position, egui::TextEdit::singleline(&mut view.target_position).desired_width(65.0))
+            .labelled_by(label.id)
+            .on_hover_text(tr.position_hint);
+        let position = view.target_position.trim().parse::<usize>().ok();
+        let valid = can_position
+            && source.zip(position).is_some_and(|(s, p)| position_anchor(items_len.unwrap_or(0), s, p).is_some());
+        let enter = input.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+        let clicked =
+            ui.add_enabled(valid, egui::Button::new(tr.move_to_position)).on_hover_text(tr.position_hint).clicked();
+        if valid
+            && (clicked || enter)
+            && let (Some(position), Some(id)) = (position, target_ids.iter().next())
+        {
+            actions.push(RowAction::MoveToPosition { id: id.clone(), position });
+            view.target_position.clear();
         }
         let can_undo = app.undo.get(&pid).is_some_and(|u| !u.is_empty());
         let can_redo = app.redo.get(&pid).is_some_and(|u| !u.is_empty());
@@ -687,6 +724,27 @@ fn run_action(app: &mut App, pid: &str, a: RowAction, vis: &[usize]) {
                 v.scroll_to = Some(n);
             }
         }
+        RowAction::MoveToPosition { id, position } => {
+            // Validate again against the current occurrence list: actions may be queued
+            // in the same frame and a filtered or sorted view has no editable positions.
+            if !view.find.trim().is_empty() || view.sort.is_some() {
+                return;
+            }
+            if (!view.selected.is_empty() && (view.selected.len() != 1 || !view.selected.contains(&id)))
+                || (view.selected.is_empty() && view.cursor.and_then(|c| items.get(c)).is_none_or(|i| i.item_id != id))
+            {
+                return;
+            }
+            let Some(source) = items.iter().position(|i| i.item_id == id) else { return };
+            let Some(before) = position_anchor(items.len(), source, position) else { return };
+            move_items(app, pid, &items, vec![items[source].clone()], before);
+            let v = app.views.get_mut(pid).expect("view");
+            v.selected = [id].into();
+            v.cursor = Some(position - 1);
+            v.anchor = Some(position - 1);
+            v.focus_row = Some(position - 1);
+            v.scroll_to = Some(position - 1);
+        }
         RowAction::DropBefore { ids, before } => {
             let set: HashSet<&String> = ids.iter().collect();
             if set.contains(&items[before].item_id) {
@@ -729,4 +787,42 @@ fn move_items(app: &mut App, pid: &str, items: &[PlaylistItem], moving: Vec<Play
         items: moving.into_iter().map(|i| (i.r, i.item_id)).collect(),
         before: anchor,
     });
+}
+
+#[cfg(test)]
+mod position_tests {
+    use super::position_anchor;
+
+    #[test]
+    fn direct_position_moves_exact_occurrence_and_preserves_other_order() {
+        for len in 1..=12 {
+            for source in 0..len {
+                for position in 1..=len {
+                    let before = position_anchor(len, source, position);
+                    if source + 1 == position {
+                        assert_eq!(before, None);
+                        continue;
+                    }
+                    let anchor = before.unwrap();
+                    let mut rest: Vec<usize> = (0..len).filter(|&i| i != source).collect();
+                    let at = anchor.map_or(rest.len(), |a| rest.iter().position(|&i| i == a).unwrap());
+                    rest.insert(at, source);
+                    let mut expected: Vec<usize> = (0..len).collect();
+                    let moved = expected.remove(source);
+                    expected.insert(position - 1, moved);
+                    assert_eq!(rest, expected, "len={len}, source={source}, position={position}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn invalid_positions_and_stale_sources_are_noops() {
+        assert_eq!(position_anchor(0, 0, 1), None);
+        assert_eq!(position_anchor(4, 4, 1), None);
+        assert_eq!(position_anchor(4, 1, 0), None);
+        assert_eq!(position_anchor(4, 1, 5), None);
+        assert_eq!(position_anchor(4, 1, usize::MAX), None);
+        assert_eq!(position_anchor(1, 0, 1), None);
+    }
 }

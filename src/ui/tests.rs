@@ -902,3 +902,92 @@ fn menu_entry_follows_the_setting() {
     h.state_mut().sync_menu_entry();
     assert!(entry.exists());
 }
+
+#[test]
+fn direct_position_moves_and_is_undoable() {
+    let mut h = harness();
+    logged_in(&mut h);
+    {
+        let v = h.state_mut().views.get_mut("p1").unwrap();
+        v.selected.insert("occ1".into());
+        v.cursor = Some(0);
+        v.target_position = "3".into();
+    }
+    h.run();
+    h.get_by_role_and_label(Role::Button, "Move to position").click();
+    h.run();
+    let order: Vec<_> = h.state().items["p1"].iter().map(|i| i.item_id.as_str()).collect();
+    assert_eq!(order, vec!["occ2", "occ3", "occ1"]);
+    assert_eq!(h.state().views["p1"].cursor, Some(2));
+    assert!(h.state().undo.get("p1").is_some_and(|u| u.len() == 1));
+}
+
+#[test]
+fn direct_position_rejects_bad_number_sorted_filtered_and_multiple_selection() {
+    let mut h = harness();
+    logged_in(&mut h);
+    {
+        let v = h.state_mut().views.get_mut("p1").unwrap();
+        v.selected.insert("occ1".into());
+        v.target_position = "0".into();
+    }
+    h.run();
+    assert!(h.get_by_role_and_label(Role::Button, "Move to position").accesskit_node().is_disabled());
+    for invalid in ["4", "not a number", "1", ""] {
+        h.state_mut().views.get_mut("p1").unwrap().target_position = invalid.into();
+        h.run();
+        assert!(h.get_by_role_and_label(Role::Button, "Move to position").accesskit_node().is_disabled());
+    }
+    h.state_mut().views.get_mut("p1").unwrap().target_position = "2".into();
+    h.run();
+    assert!(!h.get_by_role_and_label(Role::Button, "Move to position").accesskit_node().is_disabled());
+    h.state_mut().views.get_mut("p1").unwrap().find = "First".into();
+    h.run();
+    assert!(h.get_by_role_and_label(Role::Button, "Move to position").accesskit_node().is_disabled());
+    {
+        let v = h.state_mut().views.get_mut("p1").unwrap();
+        v.find.clear();
+        v.sort = Some((crate::ops::analysis::SortKey::Title, true));
+    }
+    h.run();
+    assert!(h.get_by_role_and_label(Role::Button, "Move to position").accesskit_node().is_disabled());
+    {
+        let v = h.state_mut().views.get_mut("p1").unwrap();
+        v.sort = None;
+        v.selected.insert("occ2".into());
+    }
+    h.run();
+    assert!(h.get_by_role_and_label(Role::Button, "Move to position").accesskit_node().is_disabled());
+    assert!(h.state().undo.get("p1").is_none_or(|u| u.is_empty()));
+}
+
+#[test]
+fn direct_position_keyboard_entry_and_undo_restore_order() {
+    let mut h = harness();
+    logged_in(&mut h);
+    {
+        let v = h.state_mut().views.get_mut("p1").unwrap();
+        v.selected.insert("occ3".into());
+        v.cursor = Some(2);
+    }
+    h.run();
+    h.get_by_role_and_label(Role::TextInput, "New position").focus();
+    h.run();
+    h.event(egui::Event::Text("1".into()));
+    h.run();
+    assert_eq!(h.state().views["p1"].target_position, "1");
+    h.key_press(Key::Enter);
+    h.run();
+    let order: Vec<_> = h.state().items["p1"].iter().map(|i| i.item_id.as_str()).collect();
+    assert_eq!(order, vec!["occ3", "occ1", "occ2"]);
+    // Undo is asynchronous: the production worker restores and reloads the list.
+    // This offline harness has no authenticated worker, so verify the exact
+    // restore target and that the Undo action consumes it into the redo stack.
+    let target: Vec<_> = h.state().undo["p1"].last().unwrap().iter().map(|i| i.id.as_str()).collect();
+    assert_eq!(target, vec!["1", "2", "3"]);
+    h.get_by_role_and_label(Role::Button, "Undo").click();
+    h.run();
+    assert!(h.state().undo["p1"].is_empty());
+    let redo: Vec<_> = h.state().redo["p1"].last().unwrap().iter().map(|i| i.id.as_str()).collect();
+    assert_eq!(redo, vec!["3", "1", "2"]);
+}

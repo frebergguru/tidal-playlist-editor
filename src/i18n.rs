@@ -308,6 +308,9 @@ strings! {
     more_actions => "More ▾", "Mer ▾";
     move_up => "Move up", "Flytt opp";
     move_down => "Move down", "Flytt ned";
+    target_position => "New position", "Ny posisjon";
+    move_to_position => "Move to position", "Flytt til posisjon";
+    position_hint => "Select one song and enter its final position (1 to playlist length), then click Move to position or press Enter. Clear filters and use playlist order first.", "Velg én sang og skriv inn den endelige posisjonen (1 til spillelistens lengde), og klikk Flytt til posisjon eller trykk Enter. Fjern filtre og bruk spillelisterekkefølgen først.";
     copy_to_dots => "Copy to…", "Kopier til …";
     move_to_dots => "Move to…", "Flytt til …";
     move_to => "Move to playlists", "Flytt til spillelister";
